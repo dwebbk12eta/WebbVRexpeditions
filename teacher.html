@@ -12,8 +12,8 @@
   <meta name="apple-mobile-web-app-title" content="Teacher Studio">
   <meta name="theme-color" content="#060D1E">
   <link rel="manifest" href="teacher-manifest.json">
-  <link rel="icon" type="image/png" href="Expeditions VR Icon.png">
-  <link rel="apple-touch-icon" href="Expeditions VR Icon.png">
+  <link rel="icon" type="image/png" href="icon.png">
+  <link rel="apple-touch-icon" href="icon.png">
 
   <!-- Tailwind CSS & FontAwesome Icons -->
   <script src="https://cdn.tailwindcss.com"></script>
@@ -116,7 +116,7 @@
     <header class="border-b border-slate-800/80 px-6 py-4 flex flex-wrap items-center justify-between gap-4 bg-slate-950/80 sticky top-0 z-20 backdrop-blur-md">
       <div class="flex items-center gap-3">
         <div class="w-10 h-10 rounded-2xl bg-white p-1 flex items-center justify-center shadow-lg shadow-indigo-600/30 border border-slate-700/40 shrink-0 overflow-hidden">
-          <img src="Expeditions VR Icon.png" alt="Expeditions VR" class="w-full h-full object-contain">
+          <img src="icon.png" alt="Expeditions VR" class="w-full h-full object-contain">
         </div>
         <div>
           <h1 class="text-lg font-black text-white tracking-tight flex items-center gap-2">
@@ -2233,6 +2233,8 @@
           popup.classList.add('hidden');
           popupImg.src = '';
         }
+      }
+
       const safeBroadcastImage = (networkConfig.mode === 'local' && h.image)
         ? await getAssetLanDataUrl(h.image, 900)
         : ((h.image && !h.image.startsWith('data:')) ? h.image : null);
