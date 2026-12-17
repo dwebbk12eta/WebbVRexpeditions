@@ -10,13 +10,40 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Expeditions">
-  <meta name="theme-color" content="#020617">
+  <meta name="theme-color" content="#060D1E">
 
   <link rel="manifest" href="manifest.json">
-  <link rel="apple-touch-icon" href="https://placehold.co/192x192/4338ca/ffffff?text=VR">
+  <link rel="icon" type="image/png" href="Expeditions VR Icon.png">
+  <link rel="apple-touch-icon" href="Expeditions VR Icon.png">
 
   <!-- Tailwind CSS & FontAwesome Icons -->
   <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            slate: {
+              800: '#1E3256',
+              900: '#0D182E',
+              950: '#060D1E'
+            },
+            indigo: {
+              400: '#38BDF8',
+              500: '#2563EB',
+              600: '#1A48CC',
+              950: '#0B1D4A'
+            },
+            purple: {
+              500: '#06B6D4',
+              600: '#08B1CE',
+              950: '#062C3B'
+            }
+          }
+        }
+      }
+    };
+  </script>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
 
   <!-- Three.js (3D Panoramas) -->
@@ -237,8 +264,8 @@
   <div id="screen-join" class="fixed inset-0 z-40 bg-slate-950 flex flex-col justify-between overflow-y-auto p-4 sm:p-6">
     <header class="flex items-center justify-between border-b border-slate-800/80 pb-4 max-w-xl mx-auto w-full">
       <div class="flex items-center gap-3">
-        <div class="w-10 h-10 rounded-2xl bg-gradient-to-tr from-indigo-600 via-indigo-500 to-purple-500 flex items-center justify-center shadow-lg shadow-indigo-600/30 text-white text-lg">
-          <i class="fa-solid fa-vr-cardboard"></i>
+        <div class="w-10 h-10 rounded-2xl bg-white p-1 flex items-center justify-center shadow-lg shadow-indigo-600/30 shrink-0 overflow-hidden">
+          <img src="Expeditions VR Icon.png" alt="Expeditions VR" class="w-full h-full object-contain">
         </div>
         <div>
           <h1 class="text-base font-black text-white tracking-tight flex items-center gap-2">
@@ -265,6 +292,28 @@
           <label class="block text-slate-300 text-xs font-semibold mb-1">5-Digit Room Code</label>
           <input type="text" id="input-room-code" maxlength="5" value="48291" placeholder="48291" autocomplete="off"
                  class="w-full bg-slate-950 border border-slate-700/80 focus:border-indigo-500 rounded-2xl px-4 py-3.5 text-center text-2xl font-mono font-black tracking-widest text-indigo-300 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 transition">
+        </div>
+
+        <!-- Classroom Network Mode (Cloud Mesh vs Offline LAN) -->
+        <div class="bg-slate-950/80 border border-slate-800 rounded-2xl p-3 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2">
+              <i class="fa-solid fa-network-wired text-indigo-400 text-xs"></i>
+              <span class="text-xs font-bold text-white">Network Mode</span>
+            </div>
+            <button type="button" id="btn-student-net-mode" class="bg-slate-900 hover:bg-slate-800 border border-slate-700 text-indigo-300 text-[11px] font-mono font-bold px-2.5 py-1 rounded-lg transition active:scale-95">
+              Cloud Mesh
+            </button>
+          </div>
+          <div id="student-lan-box" class="hidden pt-1 border-t border-slate-800/80 space-y-1.5">
+            <label class="block text-[10px] font-semibold text-slate-400">Local Relay IP & Port (MacBook Air):</label>
+            <div class="flex items-center gap-2">
+              <input type="text" id="input-student-lan-host" placeholder="192.168.1.100" value="192.168.1.100"
+                     class="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 font-mono text-xs text-white focus:outline-none focus:border-indigo-500">
+              <input type="number" id="input-student-lan-port" placeholder="9000" value="9000"
+                     class="w-20 bg-slate-900 border border-slate-700 rounded-xl px-2 py-1.5 font-mono text-xs text-white focus:outline-none focus:border-indigo-500">
+            </div>
+          </div>
         </div>
 
         <div class="bg-slate-950/80 border border-slate-800 rounded-2xl p-3 flex items-center justify-between">
@@ -457,6 +506,19 @@
     let lastTeacherPacketTime = 0;
     let lastSentLon = null, lastSentLat = null;
     let localBroadcastChannel = null;
+
+    /* Network Mode Config (Cloud Mesh vs Air-Gapped Offline LAN) */
+    const studentUrlParams = new URLSearchParams(window.location.search);
+    const urlLanHost = (studentUrlParams.get('lan') || '').trim();
+    let studentNetConfig = {
+      mode: urlLanHost ? 'local' : (localStorage.getItem('student_net_mode') || 'cloud'),
+      lanHost: urlLanHost || localStorage.getItem('student_lan_host') || '192.168.1.100',
+      lanPort: parseInt(studentUrlParams.get('port') || localStorage.getItem('student_lan_port') || '9000', 10)
+    };
+    if (urlLanHost) {
+      localStorage.setItem('student_net_mode', 'local');
+      localStorage.setItem('student_lan_host', urlLanHost);
+    }
 
     // DOM Screen Elements Cache
     let elScreenJoin = null;
@@ -1095,7 +1157,7 @@
       clearTimeout(connectionTimeoutTimer);
 
       try {
-        peer = new Peer(undefined, {
+        let peerOptions = {
           debug: 1,
           config: {
             iceServers: [
@@ -1105,7 +1167,22 @@
               { urls: 'stun:stun.services.mozilla.com' }
             ]
           }
-        });
+        };
+
+        if (studentNetConfig.mode === 'local') {
+          peerOptions = {
+            host: studentNetConfig.lanHost,
+            port: studentNetConfig.lanPort,
+            path: '/expeditions',
+            secure: false,
+            debug: 1
+          };
+          if (!silentReconnect && statusPill) {
+            safeSetText('join-status-msg', `1/3: Connecting to LAN relay (${studentNetConfig.lanHost})...`);
+          }
+        }
+
+        peer = new Peer(undefined, peerOptions);
 
         peer.on('open', (id) => {
           studentId = id;
@@ -1456,6 +1533,49 @@
        UI Setup & DOM Event Listeners
        --------------------------------------------------------- */
     function setupDOMHandlers() {
+      const btnNetMode = document.getElementById('btn-student-net-mode');
+      const lanBox = document.getElementById('student-lan-box');
+      const inputLanHost = document.getElementById('input-student-lan-host');
+      const inputLanPort = document.getElementById('input-student-lan-port');
+
+      function syncStudentNetUI() {
+        if (btnNetMode) {
+          btnNetMode.textContent = studentNetConfig.mode === 'local' ? 'Offline LAN' : 'Cloud Mesh';
+          btnNetMode.className = studentNetConfig.mode === 'local'
+            ? 'bg-emerald-950/90 hover:bg-emerald-900 border border-emerald-500/40 text-emerald-300 text-[11px] font-mono font-bold px-2.5 py-1 rounded-lg transition active:scale-95'
+            : 'bg-slate-900 hover:bg-slate-800 border border-slate-700 text-indigo-300 text-[11px] font-mono font-bold px-2.5 py-1 rounded-lg transition active:scale-95';
+        }
+        if (lanBox) {
+          lanBox.classList.toggle('hidden', studentNetConfig.mode !== 'local');
+        }
+        if (inputLanHost) inputLanHost.value = studentNetConfig.lanHost;
+        if (inputLanPort) inputLanPort.value = studentNetConfig.lanPort;
+      }
+
+      syncStudentNetUI();
+
+      if (btnNetMode) {
+        btnNetMode.onclick = () => {
+          studentNetConfig.mode = studentNetConfig.mode === 'local' ? 'cloud' : 'local';
+          localStorage.setItem('student_net_mode', studentNetConfig.mode);
+          syncStudentNetUI();
+        };
+      }
+
+      if (inputLanHost) {
+        inputLanHost.onchange = () => {
+          studentNetConfig.lanHost = (inputLanHost.value || '192.168.1.100').trim();
+          localStorage.setItem('student_lan_host', studentNetConfig.lanHost);
+        };
+      }
+
+      if (inputLanPort) {
+        inputLanPort.onchange = () => {
+          studentNetConfig.lanPort = parseInt(inputLanPort.value || '9000', 10);
+          localStorage.setItem('student_lan_port', studentNetConfig.lanPort);
+        };
+      }
+
       const btnJoin = document.getElementById('btn-join-room');
       if (btnJoin) {
         let lastJoinTrigger = 0;
@@ -1464,6 +1584,15 @@
           const now = Date.now();
           if (now - lastJoinTrigger < 500) return;
           lastJoinTrigger = now;
+
+          if (inputLanHost) {
+            studentNetConfig.lanHost = (inputLanHost.value || '192.168.1.100').trim();
+            localStorage.setItem('student_lan_host', studentNetConfig.lanHost);
+          }
+          if (inputLanPort) {
+            studentNetConfig.lanPort = parseInt(inputLanPort.value || '9000', 10);
+            localStorage.setItem('student_lan_port', studentNetConfig.lanPort);
+          }
 
           const input = document.getElementById('input-room-code');
           const code = (input ? input.value : '48291').trim() || '48291';
