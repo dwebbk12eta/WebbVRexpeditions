@@ -10,12 +10,39 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Teacher Studio">
-  <meta name="theme-color" content="#020617">
+  <meta name="theme-color" content="#060D1E">
   <link rel="manifest" href="teacher-manifest.json">
-  <link rel="apple-touch-icon" href="https://placehold.co/192x192/4f46e5/ffffff?text=Studio">
+  <link rel="icon" type="image/png" href="Expeditions VR Icon.png">
+  <link rel="apple-touch-icon" href="Expeditions VR Icon.png">
 
   <!-- Tailwind CSS & FontAwesome Icons -->
   <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            slate: {
+              800: '#1E3256',
+              900: '#0D182E',
+              950: '#060D1E'
+            },
+            indigo: {
+              400: '#38BDF8',
+              500: '#2563EB',
+              600: '#1A48CC',
+              950: '#0B1D4A'
+            },
+            purple: {
+              500: '#06B6D4',
+              600: '#08B1CE',
+              950: '#062C3B'
+            }
+          }
+        }
+      }
+    };
+  </script>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
 
   <!-- PeerJS (WebRTC Realtime Classroom Mesh) -->
@@ -88,8 +115,8 @@
     <!-- Top Header -->
     <header class="border-b border-slate-800/80 px-6 py-4 flex flex-wrap items-center justify-between gap-4 bg-slate-950/80 sticky top-0 z-20 backdrop-blur-md">
       <div class="flex items-center gap-3">
-        <div class="w-10 h-10 rounded-2xl bg-gradient-to-tr from-indigo-600 via-indigo-500 to-purple-500 flex items-center justify-center shadow-lg shadow-indigo-600/30 text-white text-lg">
-          <i class="fa-solid fa-graduation-cap"></i>
+        <div class="w-10 h-10 rounded-2xl bg-white p-1 flex items-center justify-center shadow-lg shadow-indigo-600/30 border border-slate-700/40 shrink-0 overflow-hidden">
+          <img src="Expeditions VR Icon.png" alt="Expeditions VR" class="w-full h-full object-contain">
         </div>
         <div>
           <h1 class="text-lg font-black text-white tracking-tight flex items-center gap-2">
@@ -811,6 +838,50 @@
       }
     }
 
+    /* Reads a cached IndexedDB asset as a compressed JPEG Data URL for LAN WebRTC streaming */
+    async function getAssetLanDataUrl(url, maxWidth = 2048) {
+      if (!url) return '';
+      if (url.startsWith('data:')) return url;
+      try {
+        const db = await openOfflineDB();
+        if (!db) return url;
+        const blob = await new Promise((resolve) => {
+          const tx = db.transaction(STORE_ASSETS, 'readonly');
+          const req = tx.objectStore(STORE_ASSETS).get(url);
+          req.onsuccess = () => resolve(req.result instanceof Blob ? req.result : null);
+          req.onerror = () => resolve(null);
+        });
+        if (!blob) return url;
+
+        const objUrl = URL.createObjectURL(blob);
+        return await new Promise((resolve) => {
+          const img = new Image();
+          img.onload = () => {
+            let w = img.naturalWidth || img.width || maxWidth;
+            let h = img.naturalHeight || img.height || Math.round(maxWidth / 2);
+            if (w > maxWidth) {
+              h = Math.round((h * maxWidth) / w);
+              w = maxWidth;
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, w, h);
+            URL.revokeObjectURL(objUrl);
+            resolve(canvas.toDataURL('image/jpeg', 0.78));
+          };
+          img.onerror = () => {
+            URL.revokeObjectURL(objUrl);
+            resolve(url);
+          };
+          img.src = objUrl;
+        });
+      } catch (e) {
+        return url;
+      }
+    }
+
     async function deleteTourFromOfflineStore(tourId) {
       const db = await openOfflineDB();
       if (!db) return;
@@ -1196,19 +1267,32 @@
     }
 
     /* Builds an ultra-lightweight payload containing ONLY what the student headset needs */
-    function buildLeanStudentScene(sceneObj) {
+    async function buildLeanStudentScene(sceneObj) {
       if (!sceneObj) return null;
+      const isLanMode = networkConfig.mode === 'local';
+      const resolvedPano = isLanMode
+        ? await getAssetLanDataUrl(sceneObj.panorama || '', 2048)
+        : (sceneObj.panorama || '');
+
+      const leanHotspots = [];
+      for (const h of (sceneObj.hotspots || [])) {
+        const resolvedImg = (isLanMode && h.image)
+          ? await getAssetLanDataUrl(h.image, 900)
+          : (h.image || null);
+        leanHotspots.push({
+          id: h.id,
+          title: h.title,
+          image: resolvedImg,
+          phi: h.phi,
+          theta: h.theta
+        });
+      }
+
       return {
         id: sceneObj.id,
         title: sceneObj.title,
-        panorama: sceneObj.panorama || '',
-        hotspots: (sceneObj.hotspots || []).map(h => ({
-          id: h.id,
-          title: h.title,
-          image: h.image || null,
-          phi: h.phi,
-          theta: h.theta
-        }))
+        panorama: resolvedPano,
+        hotspots: leanHotspots
       };
     }
 
@@ -1220,7 +1304,7 @@
       };
     }
 
-    function sendSceneSyncToPeer(conn, peerId, force = false) {
+    async function sendSceneSyncToPeer(conn, peerId, force = false) {
       if (!conn || !conn.open || isStudioMode) return;
       const now = Date.now();
       const lastSent = studentLastSyncMap.get(peerId) || 0;
@@ -1230,11 +1314,13 @@
       studentLastSyncMap.set(peerId, now);
 
       try {
+        const leanScene = await buildLeanStudentScene(currentScene);
+        if (!conn.open) return;
         conn.send({
           type: 'TEACHER_HANDSHAKE_ACK',
           roomCode: currentRoomCode,
           tour: buildLeanStudentTour(currentTour),
-          scene: buildLeanStudentScene(currentScene),
+          scene: leanScene,
           sceneIndex: currentSceneIndex
         });
       } catch (err) {
@@ -2147,9 +2233,9 @@
           popup.classList.add('hidden');
           popupImg.src = '';
         }
-      }
-
-      const safeBroadcastImage = (h.image && !h.image.startsWith('data:')) ? h.image : null;
+      const safeBroadcastImage = (networkConfig.mode === 'local' && h.image)
+        ? await getAssetLanDataUrl(h.image, 900)
+        : ((h.image && !h.image.startsWith('data:')) ? h.image : null);
 
       broadcastTeacherAction({
         type: 'TEACHER_SPOTLIGHT',
@@ -2633,8 +2719,7 @@
 
       document.getElementById('add-scene-modal').classList.remove('hidden');
     }
-
-    function switchLiveTour(newTour) {
+    async function switchLiveTour(newTour) {
       if (!newTour) return;
       currentTour = newTour;
       currentSceneIndex = 0;
@@ -2648,11 +2733,12 @@
       // Reset sync cooldowns so all students immediately accept the new tour
       studentLastSyncMap.clear();
 
+      const leanScene = await buildLeanStudentScene(currentScene);
       broadcastTeacherAction({
         type: 'TEACHER_CHANGE_TOUR',
         roomCode: currentRoomCode,
         tour: buildLeanStudentTour(currentTour),
-        scene: buildLeanStudentScene(currentScene),
+        scene: leanScene,
         sceneIndex: 0
       });
 
@@ -2736,11 +2822,12 @@
       // Broadcast scene change to all connected student devices using lean payload
       if (broadcast && !isStudioMode) {
         studentLastSyncMap.clear();
+        const leanScene = await buildLeanStudentScene(sceneData);
         broadcastTeacherAction({
           type: 'TEACHER_CHANGE_SCENE',
           roomCode: currentRoomCode,
           sceneIndex: currentSceneIndex,
-          sceneData: buildLeanStudentScene(sceneData)
+          sceneData: leanScene
         });
       }
     }
