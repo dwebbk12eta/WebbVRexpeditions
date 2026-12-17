@@ -1,6 +1,7 @@
 /**
  * Expeditions Service Worker (sw.js)
-const CACHE_NAME = 'expeditions-classroom-v5';
+ */
+const CACHE_NAME = 'expeditions-classroom-v6';
 
 // Core application files and external vendor libraries
 const PRECACHE_ASSETS = [
@@ -12,7 +13,7 @@ const PRECACHE_ASSETS = [
   './teacher.html',
   './manifest.json',
   './teacher-manifest.json',
-  './Expeditions VR Icon.png',
+  './icon.png',
   'https://cdn.tailwindcss.com',
   'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css',
   'https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js',
