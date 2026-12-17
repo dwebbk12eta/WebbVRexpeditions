@@ -1,18 +1,18 @@
 /**
  * Expeditions Service Worker (sw.js)
- * Enables PWA installation on Chrome, Edge, Safari, and iPadOS.
- * Serves app shell and external CDN dependencies offline without internet.
- */
-
-const CACHE_NAME = 'expeditions-classroom-v2';
+const CACHE_NAME = 'expeditions-classroom-v5';
 
 // Core application files and external vendor libraries
 const PRECACHE_ASSETS = [
   './',
   './index.html',
+  './student.html',
+  './ipod.html',
+  './embed.html',
   './teacher.html',
   './manifest.json',
   './teacher-manifest.json',
+  './Expeditions VR Icon.png',
   'https://cdn.tailwindcss.com',
   'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css',
   'https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js',
@@ -55,11 +55,11 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-// Fetch Interceptor: Stale-While-Revalidate Strategy
+// Fetch Interceptor: Network-First for HTML documents, Cache-First for vendor libs
 self.addEventListener('fetch', (event) => {
   const request = event.request;
 
-  // Ignore non-HTTP/HTTPS requests (such as chrome-extension:// or file://)
+  // Ignore non-HTTP/HTTPS requests
   if (!request.url.startsWith('http')) {
     return;
   }
@@ -72,49 +72,46 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  event.respondWith(
-    caches.match(request).then((cachedResponse) => {
-      // 1. If found in cache, return the cached version immediately
-      if (cachedResponse) {
-        // Fetch a fresh version in the background if the device is connected
-        fetch(request)
-          .then((networkResponse) => {
-            if (networkResponse && networkResponse.status === 200) {
-              caches.open(CACHE_NAME).then((cache) => {
-                cache.put(request, networkResponse);
-              });
-            }
-          })
-          .catch(() => {
-            // Quietly ignore background network errors when offline
-          });
+  const isHtml = request.headers.get('accept')?.includes('text/html') || 
+                 request.url.endsWith('.html') || 
+                 request.url.endsWith('/');
 
-        return cachedResponse;
-      }
-
-      // 2. If not cached, fetch from network and dynamically cache if valid
-      return fetch(request)
+  if (isHtml) {
+    // NETWORK-FIRST FOR HTML: Ensures latest GitHub commits are loaded instantly if online
+    event.respondWith(
+      fetch(request)
         .then((networkResponse) => {
-          if (!networkResponse || networkResponse.status !== 200 || networkResponse.type === 'opaque') {
-            return networkResponse;
+          if (networkResponse && networkResponse.status === 200) {
+            const copy = networkResponse.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
           }
-
-          const responseToCache = networkResponse.clone();
-          caches.open(CACHE_NAME).then((cache) => {
-            cache.put(request, responseToCache);
-          });
-
           return networkResponse;
         })
         .catch(() => {
-          // If offline and request is for an HTML page, fallback to cached index/teacher
-          if (request.headers.get('accept')?.includes('text/html')) {
-            if (request.url.includes('teacher')) {
-              return caches.match('./teacher.html');
-            }
+          // Offline fallback
+          return caches.match(request).then((cached) => {
+            if (cached) return cached;
+            if (request.url.includes('teacher')) return caches.match('./teacher.html');
             return caches.match('./index.html');
+          });
+        })
+    );
+    return;
+  }
+
+  // STALE-WHILE-REVALIDATE FOR ASSETS (Scripts, CSS, Icons)
+  event.respondWith(
+    caches.match(request).then((cachedResponse) => {
+      const fetchPromise = fetch(request)
+        .then((networkResponse) => {
+          if (networkResponse && networkResponse.status === 200 && networkResponse.type !== 'opaque') {
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, networkResponse.clone()));
           }
-        });
+          return networkResponse;
+        })
+        .catch(() => {});
+
+      return cachedResponse || fetchPromise;
     })
   );
 });
